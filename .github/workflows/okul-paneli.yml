@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
 
     steps:
       - uses: actions/checkout@v4
@@ -112,9 +112,26 @@ jobs:
         with:
           path: public
 
+      # GitHub bazen az önce yüklenen paketi hemen göremiyor ("No artifacts
+      # named github-pages"). Bu yüzden kısa bekleyip yayınlıyoruz, olmazsa
+      # 30 sn sonra bir kez daha deniyoruz.
+      - name: Paket hazır olsun diye kısa bekle
+        if: steps.check.outputs.ready == 'true'
+        run: sleep 10
+
       - name: GitHub Pages'e yayınla
         if: steps.check.outputs.ready == 'true'
         id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Yayın olmadıysa bekle
+        if: steps.check.outputs.ready == 'true' && steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - name: GitHub Pages'e yayınla (tekrar dene)
+        if: steps.check.outputs.ready == 'true' && steps.deploy.outcome == 'failure'
+        id: deploy_retry
         uses: actions/deploy-pages@v4
 
       # GitHub, 60 gün hiç commit olmayan depolarda zamanlanmış görevleri
